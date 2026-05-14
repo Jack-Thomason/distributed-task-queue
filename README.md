@@ -51,3 +51,158 @@ Worker
   |--> loads job from PostgreSQL
   |--> executes work
   |--> updates final job state
+
+```
+## Tech Stack
+- Python 3.12
+- FastAPI
+- SQLAlchemy
+- PostgreSQL
+- Redis
+- Docker Compose
+
+## Current Features
+- POST /jobs to submit a job
+- GET /jobs/{job_id} to inspect job state
+- background worker process
+- PostgreSQL-backed durable job metadata
+- Redis-backed ready queue
+- configurable failure probability for testing retries/failures
+- Docker-based local development
+
+## Running locally
+
+### Requirements
+- Docker Compose
+- Docker Desktop
+
+### Start the system
+```bash
+docker compose up --build
+```
+If you want to reset the database and containers completely:
+```bash
+docker compose down -v
+docker compose up --build
+```
+
+## API
+
+### Health check
+```http
+GET /health
+```
+Response:
+```JSON
+{
+    "status": "ok"
+}
+```
+### Create job
+```http
+POST /job
+Content-Type: application/json
+```
+Example request:
+```JSON
+{
+    "job_type": "sleep",
+    "payload": {
+        "duration_seconds": 5,
+        "failure_probability": 0.2
+    },
+    "max_attempts": 3
+}
+```
+Example response:
+```JSON
+{
+  "id": "371a6686-3660-45d4-8d14-fc636e558ffa",
+  "job_type": "sleep",
+  "status": "queued",
+  "attempt_count": 0,
+  "max_attempts": 3,
+  "result": null,
+  "error_message": null,
+  "created_at": "2026-05-14T09:00:00",
+  "started_at": null,
+  "finished_at": null
+}
+```
+
+### Get job status
+```http
+GET /jobs/{job_id}
+```
+
+Possible states currently include:
+- ```queued```
+- ```running```
+- ```succeeded```
+- ```dead_lettered```
+
+## Example usage
+Create a job:
+```bash
+curl -X POST http://localhost:8000/jobs \
+  -H "Content-Type: application/json" \
+  -d '{
+    "job_type": "sleep",
+    "payload": {
+      "duration_seconds": 5,
+      "failure_probability": 0.2
+    },
+    "max_attempts": 3
+  }'
+```
+Check a job:
+```bash
+curl http://localhost:8000/jobs/<JOB_ID>
+```
+You can also use the built-in FastAPI docs:
+```http
+http://localhost:8000/docs
+```
+
+## Job lifecycle
+A job typically moves through the following states: 
+```text
+queued -> running -> succeeded
+                \-> dead_lettered
+```
+If a job fails and still has attempts remaining, it is re-enqueued. The current implementation retrieds immediately; delayed retyr scheduling is planned next.
+
+## Design notes
+
+### Why Redis and PostgreSQL?
+Redis is used as a lightweight ready queue for fast dispatch.
+
+PostgreSQL is the durable source of truth for:
+- ojb metadata
+- status
+- retyr counts
+- timestamps
+- results/errors
+
+This separation reflects a common system pattern:
+- queue for fast dispatch
+- database for durable state
+
+### Why a fake ```sleep``` job?
+The point of this project is the queuing and worker orchestration, not domain-specific business logic.
+A simple controllable job type makes it easier to test:
+- latency
+- failures
+- retries
+- worker behaviour under load
+
+## Roadmap
+Planned next steps:
+- GET /jobs endpoint for listing recent jobs
+- retry backoff with ```retry_scheduled```
+- dead-letter queue improvements
+- worker lease / crash recovery
+- metrics and dashboarding
+- load generator
+- autoscaling simulator comparing vs threshold-based worker policies
+- experiment report with latency / utilisation tradeoffs
