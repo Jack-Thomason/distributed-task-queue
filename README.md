@@ -87,7 +87,6 @@ docker compose up --build
 ```
 
 ## API
-
 ### Health check
 ```http
 GET /health
